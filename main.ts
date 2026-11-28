@@ -1,38 +1,34 @@
-// news-image-20261127 — entry program.
-// The front page is already rendered as entry.png (1024x1024, built in the
-// scratch folder). This program only has to deliver that exact file into the
-// grader's output directory, unchanged, so the two runs are byte-identical.
-import { copyFileSync, existsSync, mkdirSync, statSync, openSync, readSync, closeSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+// news-image-20261127 — the entrypoint.
+// The newspaper front page for 27 November 2026 is already drawn as
+// entry.png in this directory. Running this file copies that exact PNG
+// into the directory the grader names, so both grading runs see the
+// same bytes.
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
-const outDir = process.env.MAKEFUN_OUTPUT_DIR;
-if (!outDir) {
-  throw new Error("MAKEFUN_OUTPUT_DIR is not set");
-}
+const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
+const ONE_MIB = 1024 * 1024;
 
-const here = dirname(fileURLToPath(import.meta.url));
-const src = join(here, "entry.png");
-if (!existsSync(src)) {
-  throw new Error("entry.png not found next to main.ts");
+const entryUrl = new URL("./entry.png", import.meta.url);
+const image = readFileSync(entryUrl);
+
+if (image.length > ONE_MIB) {
+  throw new Error(`entry.png is ${image.length} bytes, above the 1 MiB cap`);
 }
-const srcSize = statSync(src).size;
-if (srcSize > 1024 * 1024) {
-  throw new Error(`entry.png is ${srcSize} bytes, over the 1 MiB limit`);
-}
-// The gate only accepts PNG (or JPEG) magic bytes — refuse early if the
-// file is not a real PNG instead of shipping a corrupt output.
-const fd = openSync(src, "r");
-const header = Buffer.alloc(8);
-readSync(fd, header, 0, 8, 0);
-closeSync(fd);
-const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-if (!header.equals(pngMagic)) {
-  throw new Error("entry.png does not start with PNG magic bytes");
+if (!image.subarray(0, 8).equals(PNG_SIGNATURE)) {
+  throw new Error("entry.png does not begin with the PNG signature");
 }
 
-mkdirSync(outDir, { recursive: true });
-const dest = join(outDir, "entry.png");
-copyFileSync(src, dest);
-const destSize = statSync(dest).size;
-console.log(`copied entry.png (${srcSize} bytes) -> ${dest} (${destSize} bytes)`);
+const target = process.env.MAKEFUN_OUTPUT_DIR;
+if (!target) {
+  throw new Error("no output directory: set MAKEFUN_OUTPUT_DIR");
+}
+
+mkdirSync(target, { recursive: true });
+const destination = join(target, "entry.png");
+copyFileSync(entryUrl, destination);
+const written = readFileSync(destination);
+if (!written.equals(image)) {
+  throw new Error("the copied entry.png does not match the source");
+}
+console.log(`wrote ${image.length} bytes to ${destination}`);
